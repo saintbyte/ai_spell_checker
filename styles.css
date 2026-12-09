@@ -1,0 +1,6 @@
+.ai-spell-checker-prompt {
+  width: 100%;
+  min-height: 140px;
+  font-family: var(--font-monospace);
+  resize: vertical;
+}

@@ -1,0 +1,36 @@
+{
+  "name": "ai-spell-checker",
+  "version": "1.0.0",
+  "description": "Obsidian plugin that fixes spelling and grammar in the selected text using an LLM.",
+  "main": "main.js",
+  "scripts": {
+    "dev": "node esbuild.config.mjs",
+    "build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
+    "check": "tsc -noEmit -skipLibCheck",
+    "test": "node tests/run.mjs",
+    "test:build": "node tests/build.mjs"
+  },
+  "keywords": [
+    "obsidian",
+    "obsidian-plugin",
+    "spellcheck",
+    "grammar",
+    "llm",
+    "openai",
+    "openrouter"
+  ],
+  "author": "",
+  "license": "GPL-3.0-or-later",
+  "devDependencies": {
+    "@types/node": "^20.14.0",
+    "builtin-modules": "^3.3.0",
+    "esbuild": "^0.25.0",
+    "obsidian": "^1.16.0",
+    "tslib": "^2.6.2",
+    "typescript": "^5.6.0"
+  },
+  "dependencies": {
+    "http-proxy-agent": "^7.0.2",
+    "https-proxy-agent": "^7.0.6"
+  }
+}

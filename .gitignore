@@ -1,0 +1,16 @@
+# Build output
+main.js
+main.js.map
+dist-tests/
+
+# Dependencies
+node_modules/
+
+# Obsidian
+.obsidian/
+data.json
+
+# OS / editor
+.DS_Store
+Thumbs.db
+*.log
