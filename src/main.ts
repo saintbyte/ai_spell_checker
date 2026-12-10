@@ -1,5 +1,9 @@
 import { Editor, Notice, Plugin, type EditorPosition } from "obsidian";
-import { correctText, AIError, type AIConfig } from "./ai";
+import {
+  correctText,
+  formatErrorForNotice,
+  type AIConfig,
+} from "./ai";
 import { getLanguage, setLanguage, t } from "./i18n";
 import {
   type AISpellCheckerSettings,
@@ -124,11 +128,8 @@ export default class AISpellCheckerPlugin extends Plugin {
       new Notice(t("noticeFixed"));
     } catch (error) {
       progress.hide();
-      const message =
-        error instanceof AIError
-          ? error.message
-          : (error as Error)?.message ?? String(error);
-      new Notice(t("noticeFixFailed", { message }), 10000);
+      const details = formatErrorForNotice(error, t("errorCode"));
+      new Notice(t("noticeFixFailed", { message: details }), 15000);
       console.error("AI Spell Checker:", error);
     } finally {
       this.busy = false;

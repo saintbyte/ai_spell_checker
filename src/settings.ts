@@ -1,6 +1,6 @@
 import { App, Notice, PluginSettingTab, Setting } from "obsidian";
 import type AISpellCheckerPlugin from "./main";
-import { testConnection, type ProviderType } from "./ai";
+import { formatErrorForNotice, testConnection, type ProviderType } from "./ai";
 import {
   getLanguage,
   setLanguage,
@@ -262,8 +262,10 @@ export class AISpellCheckerSettingTab extends PluginSettingTab {
               await this.plugin.saveSettings();
               this.renderModelSection();
               new Notice(
-                t("testFailed", { message: (error as Error).message }),
-                10000
+                t("testFailed", {
+                  message: formatErrorForNotice(error, t("errorCode")),
+                }),
+                15000
               );
             } finally {
               button.setDisabled(false);

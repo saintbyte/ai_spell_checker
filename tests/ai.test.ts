@@ -16,6 +16,7 @@ import {
   chatCompletionsUrl,
   correctText,
   fetchModels,
+  formatErrorForNotice,
   modelsUrl,
   normalizeBaseUrl,
   testConnection,
@@ -225,6 +226,20 @@ test("correctText reports HTTP errors", async () => {
     correctText(baseConfig, "text"),
     /HTTP 400: bad request/
   );
+});
+
+test("formatErrorForNotice includes code and JSON body", () => {
+  const error = new AIError("HTTP 429 (rate_limit_exceeded): Too many requests", {
+    statusCode: 429,
+    errorCode: "rate_limit_exceeded",
+    responseBody:
+      '{"error":{"message":"Too many requests","type":"rate_limit_exceeded","code":"rate_limit_exceeded"}}',
+  });
+
+  const formatted = formatErrorForNotice(error, "Code");
+  assert.match(formatted, /HTTP 429/);
+  assert.match(formatted, /rate_limit_exceeded/);
+  assert.match(formatted, /"message": "Too many requests"/);
 });
 
 test("requests are routed through an HTTP proxy when configured", async () => {

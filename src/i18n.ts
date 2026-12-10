@@ -61,6 +61,7 @@ const en = {
   promptName: "Prompt",
   promptDesc: "System instruction for the model.",
   resetPrompt: "Reset prompt",
+  errorCode: "Code",
   footer:
     "Licensed under GNU GPL v3. Select text in the editor, right-click and " +
     "choose “✨ Fix spelling & grammar (AI)”.",
@@ -132,6 +133,7 @@ const ru: Record<TranslationKey, string> = {
   promptName: "Промпт",
   promptDesc: "Системная инструкция для модели.",
   resetPrompt: "Сбросить промпт",
+  errorCode: "Код",
   footer:
     "Плагин распространяется под лицензией GNU GPL v3. Выделите текст в " +
     "редакторе, нажмите правой кнопкой мыши и выберите «✨ Исправить ошибки (ИИ)».",

@@ -64,7 +64,40 @@ interface RequestOptions {
   timeoutMs: number;
 }
 
-export class AIError extends Error {}
+export class AIError extends Error {
+  statusCode?: number;
+  responseBody?: string;
+  errorCode?: string;
+
+  constructor(
+    message: string,
+    options?: { statusCode?: number; responseBody?: string; errorCode?: string }
+  ) {
+    super(message);
+    this.name = "AIError";
+    this.statusCode = options?.statusCode;
+    this.responseBody = options?.responseBody;
+    this.errorCode = options?.errorCode;
+  }
+}
+
+export function formatErrorForNotice(
+  error: unknown,
+  errorCodeLabel: string
+): string {
+  if (!(error instanceof AIError)) {
+    return (error as Error)?.message ?? String(error);
+  }
+  const lines: string[] = [error.message];
+  if (error.errorCode && !error.message.includes(`(${error.errorCode})`)) {
+    lines.push(`${errorCodeLabel}: ${error.errorCode}`);
+  }
+  const body = (error.responseBody || "").trim();
+  if (body) {
+    lines.push(truncateText(prettyJson(body), 1500));
+  }
+  return lines.join("\n");
+}
 
 export function normalizeBaseUrl(url: string): string {
   let result = (url || "").trim();
@@ -95,23 +128,67 @@ function buildHeaders(config: AIConfig): Record<string, string> {
   return headers;
 }
 
-function formatHttpError(response: SimpleResponse): string {
-  let detail = (response.text || "").trim();
-  if (detail) {
+function extractErrorCode(payload: unknown): string | undefined {
+  if (!payload || typeof payload !== "object") {
+    return undefined;
+  }
+  const record = payload as {
+    code?: unknown;
+    error?: { code?: unknown; type?: unknown };
+  };
+  const code =
+    record.code ?? record.error?.code ?? record.error?.type ?? undefined;
+  if (typeof code === "string" || typeof code === "number") {
+    return String(code);
+  }
+  return undefined;
+}
+
+function truncateText(text: string, maxLength: number): string {
+  if (text.length <= maxLength) {
+    return text;
+  }
+  return text.slice(0, maxLength) + "…";
+}
+
+function prettyJson(text: string): string {
+  try {
+    return JSON.stringify(JSON.parse(text), null, 2);
+  } catch {
+    return text;
+  }
+}
+
+function formatHttpError(response: SimpleResponse): AIError {
+  const raw = (response.text || "").trim();
+  let detail = raw;
+  let errorCode: string | undefined;
+
+  if (raw) {
     try {
-      const parsed = JSON.parse(detail);
-      detail =
-        parsed?.error?.message ??
-        parsed?.error?.error?.message ??
-        parsed?.message ??
-        detail;
+      const parsed = JSON.parse(raw);
+      errorCode = extractErrorCode(parsed);
+      const parsedDetail =
+        (parsed as { error?: { message?: unknown; error?: { message?: unknown } }; message?: unknown })
+          ?.error?.message ??
+        (parsed as { error?: { error?: { message?: unknown } } })?.error?.error
+          ?.message ??
+        (parsed as { message?: unknown })?.message;
+      if (typeof parsedDetail === "string" && parsedDetail.trim()) {
+        detail = parsedDetail;
+      }
     } catch {
     }
   }
-  if (detail.length > 500) {
-    detail = detail.slice(0, 500) + "…";
-  }
-  return `HTTP ${response.status}${detail ? `: ${detail}` : ""}`;
+
+  detail = truncateText(detail, 500);
+  const codePart = errorCode ? ` (${errorCode})` : "";
+  const message = `HTTP ${response.status}${codePart}${detail ? `: ${detail}` : ""}`;
+  return new AIError(message, {
+    statusCode: response.status,
+    responseBody: raw || undefined,
+    errorCode,
+  });
 }
 
 function nodeProxyRequest(options: RequestOptions): Promise<SimpleResponse> {
@@ -224,14 +301,17 @@ export async function fetchModels(config: AIConfig): Promise<string[]> {
   });
 
   if (response.status < 200 || response.status >= 300) {
-    throw new AIError(formatHttpError(response));
+    throw formatHttpError(response);
   }
 
   let payload: unknown;
   try {
     payload = JSON.parse(response.text);
   } catch {
-    throw new AIError(t("modelsParseError"));
+    throw new AIError(t("modelsParseError"), {
+      statusCode: response.status,
+      responseBody: (response.text || "").trim() || undefined,
+    });
   }
 
   const record = payload as {
@@ -278,7 +358,7 @@ async function testChatCompletion(config: AIConfig): Promise<void> {
     timeoutMs: 60000,
   });
   if (response.status < 200 || response.status >= 300) {
-    throw new AIError(formatHttpError(response));
+    throw formatHttpError(response);
   }
 }
 
@@ -328,14 +408,17 @@ export async function correctText(
   });
 
   if (response.status < 200 || response.status >= 300) {
-    throw new AIError(formatHttpError(response));
+    throw formatHttpError(response);
   }
 
   let payload: unknown;
   try {
     payload = JSON.parse(response.text);
   } catch {
-    throw new AIError(t("responseParseError"));
+    throw new AIError(t("responseParseError"), {
+      statusCode: response.status,
+      responseBody: (response.text || "").trim() || undefined,
+    });
   }
 
   const choices = (payload as {
@@ -361,7 +444,10 @@ export async function correctText(
 
   result = result.trim();
   if (!result) {
-    throw new AIError(t("emptyResponse"));
+    throw new AIError(t("emptyResponse"), {
+      statusCode: response.status,
+      responseBody: (response.text || "").trim() || undefined,
+    });
   }
   return result;
 }
