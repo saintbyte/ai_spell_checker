@@ -1,4 +1,4 @@
-import { requestUrl } from "obsidian";
+import { Platform, requestUrl } from "obsidian";
 import { t } from "./i18n";
 
 export type ProviderType = "openai" | "openrouter";
@@ -166,7 +166,7 @@ function formatHttpError(response: SimpleResponse): AIError {
 
   if (raw) {
     try {
-      const parsed = JSON.parse(raw);
+      const parsed: unknown = JSON.parse(raw);
       errorCode = extractErrorCode(parsed);
       const parsedDetail =
         (parsed as { error?: { message?: unknown; error?: { message?: unknown } }; message?: unknown })
@@ -178,6 +178,7 @@ function formatHttpError(response: SimpleResponse): AIError {
         detail = parsedDetail;
       }
     } catch {
+      // Keep the raw response body when it is not valid JSON.
     }
   }
 
@@ -198,11 +199,21 @@ function nodeProxyRequest(options: RequestOptions): Promise<SimpleResponse> {
     let HttpsProxyAgent: new (proxy: string | URL) => unknown;
     let HttpProxyAgent: new (proxy: string | URL) => unknown;
 
+    const nodeRequire = (window as unknown as { require?: NodeRequire }).require;
+    if (!Platform.isDesktop || typeof nodeRequire !== "function") {
+      reject(new AIError(t("proxyDesktopOnly")));
+      return;
+    }
+
     try {
-      http = require("http");
-      https = require("https");
-      ({ HttpsProxyAgent } = require("https-proxy-agent"));
-      ({ HttpProxyAgent } = require("http-proxy-agent"));
+      http = nodeRequire("http") as typeof import("http");
+      https = nodeRequire("https") as typeof import("https");
+      ({ HttpsProxyAgent } = nodeRequire(
+        "https-proxy-agent"
+      ) as typeof import("https-proxy-agent"));
+      ({ HttpProxyAgent } = nodeRequire(
+        "http-proxy-agent"
+      ) as typeof import("http-proxy-agent"));
     } catch {
       reject(new AIError(t("proxyDesktopOnly")));
       return;

@@ -115,4 +115,15 @@ export class Setting {
   constructor(public containerEl: any) {}
 }
 
+export const Platform = {
+  isDesktop: true,
+  isMobile: false,
+};
+
+if (typeof window === "undefined") {
+  (globalThis as unknown as { window: { require: NodeRequire } }).window = {
+    require,
+  };
+}
+
 export class App {}

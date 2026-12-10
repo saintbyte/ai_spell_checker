@@ -101,7 +101,7 @@ export class AISpellCheckerSettingTab extends PluginSettingTab {
     const { containerEl } = this;
     containerEl.empty();
 
-    containerEl.createEl("h2", { text: t("settingsTitle") });
+    new Setting(containerEl).setName(t("settingsTitle")).setHeading();
 
     new Setting(containerEl)
       .setName(t("interfaceLanguageName"))
@@ -156,9 +156,9 @@ export class AISpellCheckerSettingTab extends PluginSettingTab {
       .setDesc(t("textLanguageDesc"))
       .addDropdown((dropdown) => {
         dropdown.addOption("auto", t("autoDetect"));
-        TEXT_LANGUAGES.forEach((language) =>
-          dropdown.addOption(language.code, language.label)
-        );
+        TEXT_LANGUAGES.forEach((language) => {
+          dropdown.addOption(language.code, language.label);
+        });
         const current = this.plugin.settings.textLanguage || "auto";
         const known = ["auto", ...TEXT_LANGUAGES.map((entry) => entry.code)];
         if (!known.includes(current)) {
@@ -233,7 +233,7 @@ export class AISpellCheckerSettingTab extends PluginSettingTab {
               return;
             }
 
-            button.setDisabled(true);
+            button.buttonEl.disabled = true;
             button.setButtonText(t("testRunning"));
             try {
               const models = await testConnection(this.plugin.settings);
@@ -268,7 +268,7 @@ export class AISpellCheckerSettingTab extends PluginSettingTab {
                 15000
               );
             } finally {
-              button.setDisabled(false);
+              button.buttonEl.disabled = false;
               button.setButtonText(t("testButton"));
             }
           })
@@ -315,7 +315,9 @@ export class AISpellCheckerSettingTab extends PluginSettingTab {
             )
           )
         );
-        unique.forEach((id) => dropdown.addOption(id, id));
+        unique.forEach((id) => {
+          dropdown.addOption(id, id);
+        });
         dropdown
           .setValue(this.plugin.settings.model || unique[0] || "")
           .onChange(async (value) => {

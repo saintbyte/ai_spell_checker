@@ -148,14 +148,15 @@ let currentLanguage: Language = "en";
 
 export function detectLanguage(): Language {
   try {
-    const globalObject = globalThis as {
-      window?: { moment?: { locale?: () => string } };
-      navigator?: { language?: string };
-    };
+    const view =
+      typeof window !== "undefined"
+        ? (window as unknown as {
+            moment?: { locale?: () => string };
+            navigator?: { language?: string };
+          })
+        : undefined;
     const locale =
-      globalObject.window?.moment?.locale?.() ??
-      globalObject.navigator?.language ??
-      "en";
+      view?.moment?.locale?.() ?? view?.navigator?.language ?? "en";
     return String(locale).toLowerCase().startsWith("ru") ? "ru" : "en";
   } catch {
     return "en";

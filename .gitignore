@@ -1,6 +1,8 @@
-B# Build output
+# Build output
+main.js
 main.js.map
 dist-tests/
+*.zip
 
 # Dependencies
 node_modules/
