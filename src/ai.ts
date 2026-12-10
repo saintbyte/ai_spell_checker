@@ -199,7 +199,7 @@ function nodeProxyRequest(options: RequestOptions): Promise<SimpleResponse> {
     let HttpsProxyAgent: new (proxy: string | URL) => unknown;
     let HttpProxyAgent: new (proxy: string | URL) => unknown;
 
-    const nodeRequire = (window as unknown as { require?: NodeRequire }).require;
+    const nodeRequire = (window as unknown as { require?: NodeJS.Require }).require;
     if (!Platform.isDesktop || typeof nodeRequire !== "function") {
       reject(new AIError(t("proxyDesktopOnly")));
       return;

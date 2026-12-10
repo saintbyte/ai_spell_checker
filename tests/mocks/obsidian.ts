@@ -121,7 +121,7 @@ export const Platform = {
 };
 
 if (typeof window === "undefined") {
-  (globalThis as unknown as { window: { require: NodeRequire } }).window = {
+  (globalThis as unknown as { window: { require: NodeJS.Require } }).window = {
     require,
   };
 }
