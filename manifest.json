@@ -1,7 +1,7 @@
 {
   "id": "ai-spell-checker",
   "name": "AI Spell Checker",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "minAppVersion": "1.0.0",
   "description": "Fixes spelling and grammar in the selected text using an LLM (OpenAI-compatible APIs and OpenRouter).",
   "author": "AI Spell Checker contributors",
