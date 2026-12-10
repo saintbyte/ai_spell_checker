@@ -1,5 +1,17 @@
 import { Platform, apiVersion, requestUrl } from "obsidian";
 import { t } from "./i18n";
+import {
+  openRouterListModels,
+  openRouterChat,
+  OPENROUTER_MODELS_TIMEOUT_MS,
+  OPENROUTER_CHAT_TIMEOUT_MS,
+  OpenRouterApiError,
+} from "./openrouter";
+
+type Fetcher = (
+  input: RequestInfo | URL,
+  init?: RequestInit
+) => Promise<Response>;
 
 export type ProviderType = "openai" | "openrouter";
 
@@ -192,6 +204,18 @@ function formatHttpError(response: SimpleResponse): AIError {
   });
 }
 
+function toOpenRouterAIError(error: unknown): AIError {
+  if (error instanceof OpenRouterApiError) {
+    return new AIError(error.message, {
+      statusCode: error.statusCode,
+      responseBody: error.responseBody,
+    });
+  }
+  return new AIError(
+    error instanceof Error ? error.message : String(error)
+  );
+}
+
 function resolveNodeRequire(): NodeJS.Require | undefined {
   const windowRequire = (window as unknown as { require?: NodeJS.Require })
     .require;
@@ -377,7 +401,26 @@ export async function testProxy(
   return { url: targetUrl, status: response.status };
 }
 
-export async function fetchModels(config: AIConfig): Promise<string[]> {
+export async function fetchModels(
+  config: AIConfig,
+  fetchImpl?: Fetcher
+): Promise<string[]> {
+  if (config.provider === "openrouter") {
+    try {
+      return await openRouterListModels(
+        {
+          baseUrl: normalizeBaseUrl(config.baseUrl),
+          apiKey: config.apiKey,
+          proxyUrl: config.proxyUrl,
+          timeoutMs: OPENROUTER_MODELS_TIMEOUT_MS,
+        },
+        fetchImpl
+      );
+    } catch (error) {
+      throw toOpenRouterAIError(error);
+    }
+  }
+
   const response = await request({
     url: modelsUrl(config.baseUrl),
     method: "GET",
@@ -425,7 +468,10 @@ export async function fetchModels(config: AIConfig): Promise<string[]> {
   return Array.from(new Set(ids)).sort((a, b) => a.localeCompare(b));
 }
 
-async function testChatCompletion(config: AIConfig): Promise<void> {
+async function testChatCompletion(
+  config: AIConfig,
+  fetchImpl?: Fetcher
+): Promise<void> {
   if (!config.model) {
     throw new AIError(t("modelNotSelectedForTest"));
   }
@@ -435,6 +481,10 @@ async function testChatCompletion(config: AIConfig): Promise<void> {
     max_tokens: 1,
     temperature: 0,
   });
+  if (config.provider === "openrouter") {
+    await correctText(config, "ping", fetchImpl);
+    return;
+  }
   const response = await request({
     url: chatCompletionsUrl(config.baseUrl),
     method: "POST",
@@ -448,13 +498,16 @@ async function testChatCompletion(config: AIConfig): Promise<void> {
   }
 }
 
-export async function testConnection(config: AIConfig): Promise<string[]> {
+export async function testConnection(
+  config: AIConfig,
+  fetchImpl?: Fetcher
+): Promise<string[]> {
   try {
-    return await fetchModels(config);
+    return await fetchModels(config, fetchImpl);
   } catch (error) {
     const message = (error as Error).message;
     if (/HTTP (404|405|501)\b/.test(message)) {
-      await testChatCompletion(config);
+      await testChatCompletion(config, fetchImpl);
       return [];
     }
     throw error;
@@ -463,7 +516,8 @@ export async function testConnection(config: AIConfig): Promise<string[]> {
 
 export async function correctText(
   config: AIConfig,
-  text: string
+  text: string,
+  fetchImpl?: Fetcher
 ): Promise<string> {
   if (!config.model) {
     throw new AIError(t("modelNotSelected"));
@@ -472,15 +526,40 @@ export async function correctText(
     throw new AIError(t("promptNotSet"));
   }
 
+  const systemPrompt = buildSystemPrompt(config.prompt, config.language);
+  const messages = [
+    { role: "system" as const, content: systemPrompt },
+    { role: "user" as const, content: text },
+  ];
+
+  if (config.provider === "openrouter") {
+    try {
+      const completion = await openRouterChat(
+        {
+          baseUrl: normalizeBaseUrl(config.baseUrl),
+          apiKey: config.apiKey,
+          proxyUrl: config.proxyUrl,
+          timeoutMs: OPENROUTER_CHAT_TIMEOUT_MS,
+        },
+        config.model,
+        messages,
+        0,
+        fetchImpl
+      );
+      const result = completion.trim();
+      if (!result) {
+        throw new AIError(t("emptyResponse"));
+      }
+      return result;
+    } catch (error) {
+      if (error instanceof AIError) throw error;
+      throw toOpenRouterAIError(error);
+    }
+  }
+
   const body = JSON.stringify({
     model: config.model,
-    messages: [
-      {
-        role: "system",
-        content: buildSystemPrompt(config.prompt, config.language),
-      },
-      { role: "user", content: text },
-    ],
+    messages,
     temperature: 0,
   });
 

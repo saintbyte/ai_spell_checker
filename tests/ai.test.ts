@@ -27,6 +27,7 @@ import {
   PROXY_TEST_URL,
   type AIConfig,
 } from "../src/ai";
+import { createNodeFetch } from "../src/openrouter";
 
 const baseConfig: AIConfig = {
   provider: "openai",
@@ -192,21 +193,113 @@ test("fetchModels parses, deduplicates and sorts model ids", async () => {
   assert.equal(seen[0].headers?.["HTTP-Referer"], undefined);
 });
 
-test("fetchModels supports a models array and adds OpenRouter headers", async () => {
-  const seen: MockRequestUrlOptions[] = [];
-  setRequestUrlHandler((options) => {
-    seen.push(options);
-    return jsonResponse(200, { models: ["model-z", "model-y"] });
+test("node fetch forwards a Request method, headers and body", async () => {
+  let seen: {
+    method?: string;
+    url?: string;
+    headers?: Record<string, string | string[] | undefined>;
+    body?: string;
+  } = {};
+  const server = createServer((request, response) => {
+    let body = "";
+    request.on("data", (chunk) => {
+      body += chunk;
+    });
+    request.on("end", () => {
+      seen = {
+        method: request.method,
+        url: request.url,
+        headers: request.headers,
+        body,
+      };
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ ok: true }));
+    });
   });
+  const port = await startServer(server);
 
-  const models = await fetchModels({
-    ...baseConfig,
-    provider: "openrouter",
+  try {
+    const fetcher = createNodeFetch(undefined, 5000);
+    const request = new Request(
+      `http://127.0.0.1:${port}/v1/chat/completions`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer secret-key",
+          "HTTP-Referer": "https://obsidian.md",
+        },
+        body: JSON.stringify({ model: "test-model" }),
+      }
+    );
+
+    const response = await fetcher(request);
+
+    assert.equal(response.status, 200);
+    assert.equal(seen.method, "POST");
+    assert.equal(seen.url, "/v1/chat/completions");
+    assert.equal(seen.headers?.authorization, "Bearer secret-key");
+    assert.equal(seen.headers?.["http-referer"], "https://obsidian.md");
+    assert.equal(seen.body, JSON.stringify({ model: "test-model" }));
+  } finally {
+    await stopServer(server);
+  }
+});
+
+test("openrouter requests go through the OpenRouter SDK", async () => {
+  let seenUrl = "";
+  const seenHeaders: Record<string, string> = {};
+  const fetchImpl = async (input: RequestInfo | URL) => {
+    assert.ok(input instanceof Request);
+    seenUrl = input.url;
+    input.headers.forEach((value, key) => {
+      seenHeaders[key.toLowerCase()] = value;
+    });
+    return new Response(
+      JSON.stringify({ error: { message: "unauthorized" } }),
+      { status: 401, headers: { "content-type": "application/json" } }
+    );
+  };
+
+  await assert.rejects(
+    fetchModels({ ...baseConfig, provider: "openrouter" }, fetchImpl)
+  );
+
+  assert.ok(seenUrl.endsWith("/models"), seenUrl);
+  assert.equal(seenHeaders["authorization"], "Bearer secret-key");
+  assert.equal(seenHeaders["http-referer"], "https://obsidian.md");
+  assert.equal(seenHeaders["x-openrouter-title"], "AI Spell Checker");
+});
+
+test("node fetch routes through an HTTP proxy", async () => {
+  const proxySeen: string[] = [];
+  const targetSeen: string[] = [];
+  const target = createServer((request, response) => {
+    targetSeen.push(`${request.method} ${request.url}`);
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(JSON.stringify({ ok: true }));
   });
+  const proxy = createForwardProxy(proxySeen);
+  const targetPort = await startServer(target);
+  const proxyPort = await startServer(proxy);
 
-  assert.deepEqual(models, ["model-y", "model-z"]);
-  assert.equal(seen[0].headers?.["HTTP-Referer"], "https://obsidian.md");
-  assert.equal(seen[0].headers?.["X-Title"], "AI Spell Checker");
+  try {
+    const fetcher = createNodeFetch(`http://127.0.0.1:${proxyPort}`, 5000);
+    const request = new Request(
+      `http://127.0.0.1:${targetPort}/v1/models`,
+      { headers: { Authorization: "Bearer secret-key" } }
+    );
+
+    const response = await fetcher(request);
+
+    assert.equal(response.status, 200);
+    assert.deepEqual(targetSeen, ["GET /v1/models"]);
+    assert.ok(proxySeen[0].includes("://"));
+    assert.ok(proxySeen[0].endsWith("/v1/models"));
+  } finally {
+    await stopServer(proxy);
+    await stopServer(target);
+  }
 });
 
 test("fetchModels reports HTTP errors with the server message", async () => {
