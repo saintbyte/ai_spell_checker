@@ -1,4 +1,4 @@
-import { Platform, requestUrl } from "obsidian";
+import { Platform, apiVersion, requestUrl } from "obsidian";
 import { t } from "./i18n";
 
 export type ProviderType = "openai" | "openrouter";
@@ -192,58 +192,71 @@ function formatHttpError(response: SimpleResponse): AIError {
   });
 }
 
-function nodeProxyRequest(options: RequestOptions): Promise<SimpleResponse> {
+function platformDetails(): string {
+  const processPlatform =
+    typeof process !== "undefined" ? process.platform : "unknown";
+  return [
+    `platform=${processPlatform}`,
+    `isDesktop=${String(Platform.isDesktop)}`,
+    `isDesktopApp=${String(Platform.isDesktopApp)}`,
+    `isMobile=${String(Platform.isMobile)}`,
+    `isMobileApp=${String(Platform.isMobileApp)}`,
+    `apiVersion=${apiVersion}`,
+  ].join(", ");
+}
+
+async function nodeProxyRequest(
+  options: RequestOptions
+): Promise<SimpleResponse> {
+  if (Platform.isMobileApp) {
+    throw new AIError(
+      `${t("proxyDesktopOnly")} ${t("detectedPlatform", {
+        details: platformDetails(),
+      })}`
+    );
+  }
+
+  let http: typeof import("http");
+  let https: typeof import("https");
+  let HttpsProxyAgent: (typeof import("https-proxy-agent"))["HttpsProxyAgent"];
+  let HttpProxyAgent: (typeof import("http-proxy-agent"))["HttpProxyAgent"];
+
+  try {
+    http = await import("http");
+    https = await import("https");
+    ({ HttpsProxyAgent } = await import("https-proxy-agent"));
+    ({ HttpProxyAgent } = await import("http-proxy-agent"));
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new AIError(
+      `${t("proxyDesktopOnly")} ${t("detectedPlatform", {
+        details: platformDetails(),
+      })} (${reason})`
+    );
+  }
+
+  let target: URL;
+  try {
+    target = new URL(options.url);
+  } catch {
+    throw new AIError(t("invalidUrl", { url: options.url }));
+  }
+
+  const isHttps = target.protocol === "https:";
+  const proxyUrl = (options.proxyUrl || "").trim();
+  let agent: unknown;
+  try {
+    agent = isHttps
+      ? new HttpsProxyAgent(proxyUrl)
+      : new HttpProxyAgent(proxyUrl);
+  } catch (error) {
+    throw new AIError(
+      t("proxySetupFailed", { message: (error as Error).message })
+    );
+  }
+
+  const transport = isHttps ? https : http;
   return new Promise<SimpleResponse>((resolve, reject) => {
-    let http: typeof import("http");
-    let https: typeof import("https");
-    let HttpsProxyAgent: new (proxy: string | URL) => unknown;
-    let HttpProxyAgent: new (proxy: string | URL) => unknown;
-
-    const nodeRequire = (window as unknown as { require?: NodeJS.Require }).require;
-    if (!Platform.isDesktop || typeof nodeRequire !== "function") {
-      reject(new AIError(t("proxyDesktopOnly")));
-      return;
-    }
-
-    try {
-      http = nodeRequire("http") as typeof import("http");
-      https = nodeRequire("https") as typeof import("https");
-      ({ HttpsProxyAgent } = nodeRequire(
-        "https-proxy-agent"
-      ) as typeof import("https-proxy-agent"));
-      ({ HttpProxyAgent } = nodeRequire(
-        "http-proxy-agent"
-      ) as typeof import("http-proxy-agent"));
-    } catch {
-      reject(new AIError(t("proxyDesktopOnly")));
-      return;
-    }
-
-    let target: URL;
-    try {
-      target = new URL(options.url);
-    } catch {
-      reject(new AIError(t("invalidUrl", { url: options.url })));
-      return;
-    }
-
-    const isHttps = target.protocol === "https:";
-    const proxyUrl = (options.proxyUrl || "").trim();
-    let agent: unknown;
-    try {
-      agent = isHttps
-        ? new HttpsProxyAgent(proxyUrl)
-        : new HttpProxyAgent(proxyUrl);
-    } catch (error) {
-      reject(
-        new AIError(
-          t("proxySetupFailed", { message: (error as Error).message })
-        )
-      );
-      return;
-    }
-
-    const transport = isHttps ? https : http;
     const request = transport.request(
       {
         hostname: target.hostname,
@@ -300,6 +313,37 @@ async function request(options: RequestOptions): Promise<SimpleResponse> {
   } catch (error) {
     throw new AIError(t("networkError", { message: (error as Error).message }));
   }
+}
+
+export const PROXY_TEST_URL = "http://kernel.org";
+
+export interface ProxyTestResult {
+  url: string;
+  status: number;
+}
+
+export async function testProxy(
+  config: Pick<AIConfig, "proxyUrl">,
+  targetUrl: string = PROXY_TEST_URL
+): Promise<ProxyTestResult> {
+  const proxyUrl = (config.proxyUrl || "").trim();
+  if (!proxyUrl) {
+    throw new AIError(t("errorProxyUrl"));
+  }
+
+  const response = await request({
+    url: targetUrl,
+    method: "GET",
+    headers: { "User-Agent": "AI Spell Checker (Obsidian)" },
+    proxyUrl,
+    timeoutMs: 15000,
+  });
+
+  if (response.status < 200 || response.status >= 400) {
+    throw formatHttpError(response);
+  }
+
+  return { url: targetUrl, status: response.status };
 }
 
 export async function fetchModels(config: AIConfig): Promise<string[]> {

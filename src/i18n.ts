@@ -11,6 +11,7 @@ const en = {
   noticeFixFailed: "Could not check the text: {message}",
   proxyDesktopOnly:
     "Proxy is only supported in the desktop version of Obsidian.",
+  detectedPlatform: "Detected: {details}.",
   invalidUrl: "Invalid URL: {url}",
   proxySetupFailed: "Could not use the proxy: {message}",
   requestTimeout: "The request timed out.",
@@ -40,6 +41,12 @@ const en = {
   proxyDesc:
     "Optional. HTTP/HTTPS proxy, for example http://127.0.0.1:8080. " +
     "Proxy works only in the desktop version of Obsidian.",
+  proxyTestName: "Test proxy",
+  proxyTestDesc:
+    "Check that the proxy can reach http://kernel.org.",
+  proxyTestSuccess: "Proxy works: {url} responded with HTTP {status}.",
+  proxyTestFailed: "Proxy test failed: {message}",
+  errorProxyUrl: "Set the proxy URL first.",
   textLanguageName: "Text language",
   textLanguageDesc:
     "Language of the text being corrected. Auto keeps the original language.",
@@ -82,6 +89,7 @@ const ru: Record<TranslationKey, string> = {
   noticeFixFailed: "Не удалось проверить текст: {message}",
   proxyDesktopOnly:
     "Прокси поддерживается только в десктопной версии Obsidian.",
+  detectedPlatform: "Определено: {details}.",
   invalidUrl: "Некорректный URL: {url}",
   proxySetupFailed: "Не удалось использовать прокси: {message}",
   requestTimeout: "Превышено время ожидания запроса.",
@@ -111,6 +119,12 @@ const ru: Record<TranslationKey, string> = {
   proxyDesc:
     "Необязательно. HTTP/HTTPS-прокси, например http://127.0.0.1:8080. " +
     "Прокси работает только в десктопной версии Obsidian.",
+  proxyTestName: "Проверить прокси",
+  proxyTestDesc:
+    "Проверить, что через прокси доступен http://kernel.org.",
+  proxyTestSuccess: "Прокси работает: {url} ответил HTTP {status}.",
+  proxyTestFailed: "Ошибка проверки прокси: {message}",
+  errorProxyUrl: "Сначала укажите URL прокси.",
   textLanguageName: "Язык текста",
   textLanguageDesc:
     "Язык проверяемого текста. Режим «Авто» сохраняет исходный язык.",

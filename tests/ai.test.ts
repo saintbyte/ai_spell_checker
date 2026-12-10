@@ -2,10 +2,13 @@ import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import {
   createServer,
+  request as httpRequest,
   type IncomingMessage,
+  type Server,
   type ServerResponse,
 } from "node:http";
 import {
+  Platform,
   resetRequestUrlHandler,
   setRequestUrlHandler,
   type MockRequestUrlOptions,
@@ -20,6 +23,8 @@ import {
   modelsUrl,
   normalizeBaseUrl,
   testConnection,
+  testProxy,
+  PROXY_TEST_URL,
   type AIConfig,
 } from "../src/ai";
 
@@ -34,6 +39,90 @@ const baseConfig: AIConfig = {
 
 function jsonResponse(status: number, payload: unknown) {
   return { status, text: JSON.stringify(payload) };
+}
+
+async function startServer(server: Server): Promise<number> {
+  await new Promise<void>((resolve) =>
+    server.listen(0, "127.0.0.1", () => resolve())
+  );
+  const address = server.address();
+  if (!address || typeof address === "string") {
+    throw new Error("failed to determine test server port");
+  }
+  return address.port;
+}
+
+async function stopServer(server: Server): Promise<void> {
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+}
+
+function createApiServer(seen: string[]): Server {
+  return createServer((request, response) => {
+    let body = "";
+    request.on("data", (chunk) => {
+      body += chunk;
+    });
+    request.on("end", () => {
+      const url = request.url ?? "";
+      seen.push(`${request.method} ${url}`);
+
+      if (request.method === "GET" && url.endsWith("/models")) {
+        response.writeHead(200, { "Content-Type": "application/json" });
+        response.end(JSON.stringify({ data: [{ id: "proxy-model" }] }));
+        return;
+      }
+      if (request.method === "POST" && url.endsWith("/chat/completions")) {
+        const parsed = JSON.parse(body || "{}");
+        const userText = parsed.messages?.[1]?.content ?? "";
+        response.writeHead(200, { "Content-Type": "application/json" });
+        response.end(
+          JSON.stringify({
+            choices: [{ message: { content: `fixed: ${userText}` } }],
+          })
+        );
+        return;
+      }
+      response.writeHead(404);
+      response.end("not found");
+    });
+  });
+}
+
+function createForwardProxy(seen: string[]): Server {
+  return createServer((request, response) => {
+    seen.push(`${request.method} ${request.url}`);
+
+    let target: URL;
+    try {
+      target = new URL(request.url ?? "");
+    } catch {
+      response.writeHead(400);
+      response.end("invalid proxy target");
+      return;
+    }
+
+    const upstream = httpRequest(
+      {
+        hostname: target.hostname,
+        port: target.port,
+        path: target.pathname + target.search,
+        method: request.method,
+        headers: request.headers,
+      },
+      (upstreamResponse) => {
+        response.writeHead(
+          upstreamResponse.statusCode ?? 502,
+          upstreamResponse.headers
+        );
+        upstreamResponse.pipe(response);
+      }
+    );
+    upstream.on("error", (error) => {
+      response.writeHead(502);
+      response.end(String(error));
+    });
+    request.pipe(upstream);
+  });
 }
 
 beforeEach(() => {
@@ -242,51 +331,13 @@ test("formatErrorForNotice includes code and JSON body", () => {
   assert.match(formatted, /"message": "Too many requests"/);
 });
 
-test("requests are routed through an HTTP proxy when configured", async () => {
-  const seen: string[] = [];
-  const server = createServer(
-    (request: IncomingMessage, response: ServerResponse) => {
-      let body = "";
-      request.on("data", (chunk) => {
-        body += chunk;
-      });
-      request.on("end", () => {
-        const url = request.url ?? "";
-        seen.push(`${request.method} ${url}`);
-
-        if (request.method === "GET" && url.endsWith("/models")) {
-          response.writeHead(200, { "Content-Type": "application/json" });
-          response.end(JSON.stringify({ data: [{ id: "proxy-model" }] }));
-          return;
-        }
-        if (
-          request.method === "POST" &&
-          url.endsWith("/chat/completions")
-        ) {
-          const parsed = JSON.parse(body || "{}");
-          const userText = parsed.messages?.[1]?.content ?? "";
-          response.writeHead(200, { "Content-Type": "application/json" });
-          response.end(
-            JSON.stringify({
-              choices: [{ message: { content: `fixed: ${userText}` } }],
-            })
-          );
-          return;
-        }
-        response.writeHead(404);
-        response.end("not found");
-      });
-    }
-  );
-
-  await new Promise<void>((resolve) =>
-    server.listen(0, "127.0.0.1", () => resolve())
-  );
-
-  const address = server.address();
-  if (!address || typeof address === "string") {
-    throw new Error("failed to determine test server port");
-  }
+test("requests are routed through a forwarding HTTP proxy", async () => {
+  const proxySeen: string[] = [];
+  const targetSeen: string[] = [];
+  const target = createApiServer(targetSeen);
+  const proxy = createForwardProxy(proxySeen);
+  const targetPort = await startServer(target);
+  const proxyPort = await startServer(proxy);
 
   try {
     setRequestUrlHandler(() => {
@@ -295,8 +346,8 @@ test("requests are routed through an HTTP proxy when configured", async () => {
 
     const config: AIConfig = {
       ...baseConfig,
-      baseUrl: "http://api.invalid/v1",
-      proxyUrl: `http://127.0.0.1:${address.port}`,
+      baseUrl: `http://127.0.0.1:${targetPort}/v1`,
+      proxyUrl: `http://127.0.0.1:${proxyPort}`,
     };
 
     const models = await testConnection(config);
@@ -304,8 +355,175 @@ test("requests are routed through an HTTP proxy when configured", async () => {
 
     const corrected = await correctText(config, "текст");
     assert.equal(corrected, "fixed: текст");
-    assert.ok(seen.some((entry) => entry.endsWith("/models")));
+
+    assert.ok(
+      proxySeen.every((entry) => entry.includes("://")),
+      `proxy must receive absolute URLs, got: ${proxySeen.join(", ")}`
+    );
+    assert.ok(proxySeen.some((entry) => entry.endsWith("/v1/models")));
+    assert.ok(
+      proxySeen.some((entry) => entry.endsWith("/v1/chat/completions"))
+    );
+    assert.deepEqual(targetSeen, [
+      "GET /v1/models",
+      "POST /v1/chat/completions",
+    ]);
   } finally {
-    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await stopServer(proxy);
+    await stopServer(target);
+  }
+});
+
+test("proxy URL credentials are sent as Proxy-Authorization", async () => {
+  const authorization: Array<string | undefined> = [];
+  const proxy = createServer((request, response) => {
+    authorization.push(request.headers["proxy-authorization"]);
+    response.writeHead(200, { "Content-Type": "application/json" });
+    response.end(JSON.stringify({ data: [{ id: "auth-model" }] }));
+  });
+  const proxyPort = await startServer(proxy);
+
+  try {
+    const config: AIConfig = {
+      ...baseConfig,
+      baseUrl: "http://api.invalid/v1",
+      proxyUrl: `http://user:pa%24%24@127.0.0.1:${proxyPort}`,
+    };
+
+    const models = await fetchModels(config);
+    assert.deepEqual(models, ["auth-model"]);
+    assert.equal(
+      authorization[0],
+      `Basic ${Buffer.from("user:pa$$").toString("base64")}`
+    );
+  } finally {
+    await stopServer(proxy);
+  }
+});
+
+test("HTTPS targets use a CONNECT tunnel through the proxy", async () => {
+  const connects: string[] = [];
+  const proxy = createServer();
+  proxy.on(
+    "connect",
+    (request: IncomingMessage, socket, head) => {
+      connects.push(request.url ?? "");
+      socket.write("HTTP/1.1 502 Bad Gateway\r\n\r\n");
+      socket.destroy();
+    }
+  );
+  const proxyPort = await startServer(proxy);
+
+  try {
+    const config: AIConfig = {
+      ...baseConfig,
+      baseUrl: "https://api.invalid/v1",
+      proxyUrl: `http://127.0.0.1:${proxyPort}`,
+    };
+
+    await assert.rejects(fetchModels(config), AIError);
+    assert.deepEqual(connects, ["api.invalid:443"]);
+  } finally {
+    await stopServer(proxy);
+  }
+});
+
+test("proxy is rejected on mobile platforms and reports details", async () => {
+  const originalMobile = Platform.isMobileApp;
+  const originalDesktopApp = Platform.isDesktopApp;
+  Platform.isMobileApp = true;
+  Platform.isDesktopApp = false;
+
+  try {
+    const config: AIConfig = {
+      ...baseConfig,
+      baseUrl: "http://api.invalid/v1",
+      proxyUrl: "http://127.0.0.1:1",
+    };
+
+    await assert.rejects(fetchModels(config), (error: unknown) => {
+      const message = (error as Error).message;
+      assert.match(message, /desktop version/);
+      assert.match(message, /Detected:/);
+      assert.match(message, /isMobileApp=true/);
+      return true;
+    });
+  } finally {
+    Platform.isMobileApp = originalMobile;
+    Platform.isDesktopApp = originalDesktopApp;
+  }
+});
+
+test("without a proxy requests use requestUrl", async () => {
+  let usedUrl = "";
+  setRequestUrlHandler((options: MockRequestUrlOptions) => {
+    usedUrl = options.url;
+    return jsonResponse(200, { data: [{ id: "direct-model" }] });
+  });
+
+  const models = await testConnection({ ...baseConfig, proxyUrl: "" });
+  assert.deepEqual(models, ["direct-model"]);
+  assert.equal(usedUrl, "https://api.example.com/v1/models");
+});
+
+test("proxy test targets http://kernel.org by default", () => {
+  assert.equal(PROXY_TEST_URL, "http://kernel.org");
+});
+
+test("testProxy checks reachability through the configured proxy", async () => {
+  const proxySeen: string[] = [];
+  const targetSeen: string[] = [];
+  const target = createServer((request, response) => {
+    targetSeen.push(`${request.method} ${request.url}`);
+    response.writeHead(200, { "Content-Type": "text/plain" });
+    response.end("ok");
+  });
+  const proxy = createForwardProxy(proxySeen);
+  const targetPort = await startServer(target);
+  const proxyPort = await startServer(proxy);
+
+  try {
+    const targetUrl = `http://127.0.0.1:${targetPort}/`;
+    const result = await testProxy(
+      { proxyUrl: `http://127.0.0.1:${proxyPort}` },
+      targetUrl
+    );
+
+    assert.equal(result.url, targetUrl);
+    assert.equal(result.status, 200);
+    assert.deepEqual(targetSeen, ["GET /"]);
+    assert.ok(proxySeen[0].includes("://"));
+    assert.ok(proxySeen[0].endsWith("/"));
+  } finally {
+    await stopServer(proxy);
+    await stopServer(target);
+  }
+});
+
+test("testProxy requires a proxy URL", async () => {
+  await assert.rejects(testProxy({ proxyUrl: "" }), /proxy URL/);
+});
+
+test("testProxy reports HTTP errors returned through the proxy", async () => {
+  const target = createServer((request, response) => {
+    response.writeHead(502, { "Content-Type": "application/json" });
+    response.end(JSON.stringify({ error: { message: "bad gateway" } }));
+  });
+  const proxySeen: string[] = [];
+  const proxy = createForwardProxy(proxySeen);
+  const targetPort = await startServer(target);
+  const proxyPort = await startServer(proxy);
+
+  try {
+    await assert.rejects(
+      testProxy(
+        { proxyUrl: `http://127.0.0.1:${proxyPort}` },
+        `http://127.0.0.1:${targetPort}/`
+      ),
+      /HTTP 502: bad gateway/
+    );
+  } finally {
+    await stopServer(proxy);
+    await stopServer(target);
   }
 });

@@ -115,9 +115,17 @@ export class Setting {
   constructor(public containerEl: any) {}
 }
 
+export let apiVersion = "1.16.0";
+
+export function setApiVersion(value: string): void {
+  apiVersion = value;
+}
+
 export const Platform = {
   isDesktop: true,
+  isDesktopApp: true,
   isMobile: false,
+  isMobileApp: false,
 };
 
 if (typeof window === "undefined") {
