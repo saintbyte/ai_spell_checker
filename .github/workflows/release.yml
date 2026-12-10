@@ -29,55 +29,53 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "tag=$VERSION" >> "$GITHUB_OUTPUT"
 
-      - name: Check if tag exists
-        id: tag
-        run: |
-          if git rev-parse "${{ steps.version.outputs.version }}" >/dev/null 2>&1; then
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "exists=false" >> "$GITHUB_OUTPUT"
-          fi
-
       - name: Setup Node.js
-        if: steps.tag.outputs.exists == 'false'
         uses: actions/setup-node@v4
         with:
           node-version: 20
           cache: npm
 
       - name: Install dependencies
-        if: steps.tag.outputs.exists == 'false'
         run: npm ci
 
       - name: Run checks
-        if: steps.tag.outputs.exists == 'false'
         run: npm run check
 
       - name: Run tests
-        if: steps.tag.outputs.exists == 'false'
         run: npm test
 
       - name: Build
-        if: steps.tag.outputs.exists == 'false'
         run: npm run build
 
-      - name: Create tag
-        if: steps.tag.outputs.exists == 'false'
+      - name: Create tag if missing
         env:
           TAG: ${{ steps.version.outputs.tag }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git tag -a "$TAG" -m "$TAG"
-          git push origin "$TAG"
+          if git rev-parse "$TAG" >/dev/null 2>&1; then
+            echo "Tag $TAG already exists"
+          else
+            git tag -a "$TAG" -m "$TAG"
+            git push origin "$TAG"
+          fi
 
-      - name: Create GitHub release
-        if: steps.tag.outputs.exists == 'false'
+      - name: Create or update GitHub release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.version.outputs.tag }}
         run: |
-          gh release create "$TAG" \
-            --title "AI Spell Checker $TAG" \
-            --generate-notes \
-            main.js manifest.json styles.css LICENSE
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            for asset in $(gh release view "$TAG" --json assets --jq '.assets[].name'); do
+              case "$asset" in
+                main.js|manifest.json|styles.css) ;;
+                *) gh release delete-asset "$TAG" "$asset" --yes || true ;;
+              esac
+            done
+            gh release upload "$TAG" main.js manifest.json styles.css --clobber
+          else
+            gh release create "$TAG" \
+              --title "AI Spell Checker $TAG" \
+              --generate-notes \
+              main.js manifest.json styles.css
+          fi

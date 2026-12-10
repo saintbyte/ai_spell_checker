@@ -1,5 +1,4 @@
-# Build output
-main.js
+B# Build output
 main.js.map
 dist-tests/
 
@@ -14,3 +13,4 @@ data.json
 .DS_Store
 Thumbs.db
 *.log
+.idea/
