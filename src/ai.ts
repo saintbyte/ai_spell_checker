@@ -192,9 +192,22 @@ function formatHttpError(response: SimpleResponse): AIError {
   });
 }
 
+function resolveNodeRequire(): NodeJS.Require | undefined {
+  const windowRequire = (window as unknown as { require?: NodeJS.Require })
+    .require;
+  const globalRequire = (globalThis as unknown as { require?: NodeJS.Require })
+    .require;
+  const localRequire =
+    typeof require !== "undefined" ? require : undefined;
+  return windowRequire ?? globalRequire ?? localRequire;
+}
+
 function platformDetails(): string {
   const processPlatform =
     typeof process !== "undefined" ? process.platform : "unknown";
+  const windowRequire = (window as unknown as { require?: unknown }).require;
+  const globalRequire = (globalThis as unknown as { require?: unknown })
+    .require;
   return [
     `platform=${processPlatform}`,
     `isDesktop=${String(Platform.isDesktop)}`,
@@ -202,6 +215,8 @@ function platformDetails(): string {
     `isMobile=${String(Platform.isMobile)}`,
     `isMobileApp=${String(Platform.isMobileApp)}`,
     `apiVersion=${apiVersion}`,
+    `window.require=${typeof windowRequire}`,
+    `require=${typeof globalRequire}`,
   ].join(", ");
 }
 
@@ -216,22 +231,28 @@ async function nodeProxyRequest(
     );
   }
 
+  const details = (): string =>
+    t("detectedPlatform", { details: platformDetails() });
+
+  const nodeRequire = resolveNodeRequire();
+  if (!nodeRequire) {
+    throw new AIError(`${t("proxyDesktopOnly")} ${details()}`);
+  }
+
   let http: typeof import("http");
   let https: typeof import("https");
   let HttpsProxyAgent: (typeof import("https-proxy-agent"))["HttpsProxyAgent"];
   let HttpProxyAgent: (typeof import("http-proxy-agent"))["HttpProxyAgent"];
 
   try {
-    http = await import("http");
-    https = await import("https");
+    http = nodeRequire("http") as typeof import("http");
+    https = nodeRequire("https") as typeof import("https");
     ({ HttpsProxyAgent } = await import("https-proxy-agent"));
     ({ HttpProxyAgent } = await import("http-proxy-agent"));
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     throw new AIError(
-      `${t("proxyDesktopOnly")} ${t("detectedPlatform", {
-        details: platformDetails(),
-      })} (${reason})`
+      `${t("proxyDesktopOnly")} ${details()} (${reason})`
     );
   }
 
@@ -322,9 +343,18 @@ export interface ProxyTestResult {
   status: number;
 }
 
+const PROXY_TEST_FALLBACK_URL = PROXY_TEST_URL;
+
+function proxyTestTarget(
+  config: Pick<AIConfig, "proxyUrl"> & { baseUrl?: string }
+): string {
+  const baseUrl = (config.baseUrl || "").trim();
+  return baseUrl ? modelsUrl(baseUrl) : PROXY_TEST_FALLBACK_URL;
+}
+
 export async function testProxy(
-  config: Pick<AIConfig, "proxyUrl">,
-  targetUrl: string = PROXY_TEST_URL
+  config: Pick<AIConfig, "proxyUrl"> & { baseUrl?: string },
+  targetUrl: string = proxyTestTarget(config)
 ): Promise<ProxyTestResult> {
   const proxyUrl = (config.proxyUrl || "").trim();
   if (!proxyUrl) {
@@ -339,7 +369,8 @@ export async function testProxy(
     timeoutMs: 15000,
   });
 
-  if (response.status < 200 || response.status >= 400) {
+  const isProxyError = response.status === 407 || response.status >= 500;
+  if (isProxyError) {
     throw formatHttpError(response);
   }
 

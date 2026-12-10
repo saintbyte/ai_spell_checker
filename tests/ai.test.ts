@@ -500,6 +500,55 @@ test("testProxy checks reachability through the configured proxy", async () => {
   }
 });
 
+test("testProxy uses the configured API base URL by default", async () => {
+  const targetSeen: string[] = [];
+  const target = createServer((request, response) => {
+    targetSeen.push(`${request.method} ${request.url}`);
+    response.writeHead(200, { "Content-Type": "text/plain" });
+    response.end("ok");
+  });
+  const proxy = createForwardProxy([]);
+  const targetPort = await startServer(target);
+  const proxyPort = await startServer(proxy);
+
+  try {
+    const result = await testProxy({
+      proxyUrl: `http://127.0.0.1:${proxyPort}`,
+      baseUrl: `http://127.0.0.1:${targetPort}/v1`,
+    });
+
+    assert.equal(
+      result.url,
+      `http://127.0.0.1:${targetPort}/v1/models`
+    );
+    assert.deepEqual(targetSeen, ["GET /v1/models"]);
+  } finally {
+    await stopServer(proxy);
+    await stopServer(target);
+  }
+});
+
+test("testProxy treats target 401 as a working proxy", async () => {
+  const target = createServer((request, response) => {
+    response.writeHead(401, { "Content-Type": "application/json" });
+    response.end(JSON.stringify({ error: { message: "unauthorized" } }));
+  });
+  const proxy = createForwardProxy([]);
+  const targetPort = await startServer(target);
+  const proxyPort = await startServer(proxy);
+
+  try {
+    const result = await testProxy(
+      { proxyUrl: `http://127.0.0.1:${proxyPort}` },
+      `http://127.0.0.1:${targetPort}/`
+    );
+    assert.equal(result.status, 401);
+  } finally {
+    await stopServer(proxy);
+    await stopServer(target);
+  }
+});
+
 test("testProxy requires a proxy URL", async () => {
   await assert.rejects(testProxy({ proxyUrl: "" }), /proxy URL/);
 });

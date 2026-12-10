@@ -43,7 +43,8 @@ const en = {
     "Proxy works only in the desktop version of Obsidian.",
   proxyTestName: "Test proxy",
   proxyTestDesc:
-    "Check that the proxy can reach http://kernel.org.",
+    "Check that the proxy can reach your API endpoint " +
+    "(the /models URL of the API base URL, or http://kernel.org if it is empty).",
   proxyTestSuccess: "Proxy works: {url} responded with HTTP {status}.",
   proxyTestFailed: "Proxy test failed: {message}",
   errorProxyUrl: "Set the proxy URL first.",
@@ -121,7 +122,8 @@ const ru: Record<TranslationKey, string> = {
     "Прокси работает только в десктопной версии Obsidian.",
   proxyTestName: "Проверить прокси",
   proxyTestDesc:
-    "Проверить, что через прокси доступен http://kernel.org.",
+    "Проверить, что через прокси доступен ваш API " +
+    "(URL /models от базового URL API, или http://kernel.org, если он пуст).",
   proxyTestSuccess: "Прокси работает: {url} ответил HTTP {status}.",
   proxyTestFailed: "Ошибка проверки прокси: {message}",
   errorProxyUrl: "Сначала укажите URL прокси.",

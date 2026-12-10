@@ -10,7 +10,6 @@ import {
 } from "obsidian";
 import type AISpellCheckerPlugin from "./main";
 import {
-  PROXY_TEST_URL,
   formatErrorForNotice,
   testConnection,
   testProxy,
@@ -609,7 +608,7 @@ export class AISpellCheckerSettingTab extends PluginSettingTab {
     this.refreshBusyState();
 
     try {
-      const result = await testProxy(this.plugin.settings, PROXY_TEST_URL);
+      const result = await testProxy(this.plugin.settings);
       new Notice(
         t("proxyTestSuccess", {
           url: result.url,
