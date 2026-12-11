@@ -187,7 +187,7 @@ export function createOpenRouterClient(
   const fetch = fetchImpl ?? createNodeFetch(config.proxyUrl, config.timeoutMs);
   const httpClient = new HTTPClient({ fetcher: fetch });
   return new OpenRouter({
-    apiKey: config.apiKey,
+    apiKey: config.apiKey.trim(),
     serverURL: config.baseUrl || undefined,
     httpReferer: OPENROUTER_HTTP_REFERER,
     appTitle: OPENROUTER_APP_TITLE,

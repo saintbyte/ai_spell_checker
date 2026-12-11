@@ -11,6 +11,7 @@ import {
   DEFAULT_SETTINGS,
   defaultPrompt,
 } from "./settings";
+import { resolveApiKey, type SecretStore } from "./secrets";
 
 export default class AISpellCheckerPlugin extends Plugin {
   settings: AISpellCheckerSettings;
@@ -89,11 +90,14 @@ export default class AISpellCheckerPlugin extends Plugin {
     return null;
   }
 
-  private buildConfig(): AIConfig {
+  getAIConfig(): AIConfig {
+    const secretStorage = (this.app as unknown as {
+      secretStorage?: SecretStore;
+    }).secretStorage;
     return {
       provider: this.settings.provider,
       baseUrl: this.settings.baseUrl,
-      apiKey: this.settings.apiKey,
+      apiKey: resolveApiKey(this.settings.apiKey, secretStorage),
       proxyUrl: this.settings.proxyUrl,
       model: this.settings.model,
       prompt: this.settings.prompt,
@@ -122,7 +126,7 @@ export default class AISpellCheckerPlugin extends Plugin {
     const progress = new Notice(t("noticeChecking"), 0);
 
     try {
-      const corrected = await correctText(this.buildConfig(), selection);
+      const corrected = await correctText(this.getAIConfig(), selection);
       editor.replaceRange(corrected, from, to);
       progress.hide();
       new Notice(t("noticeFixed"));

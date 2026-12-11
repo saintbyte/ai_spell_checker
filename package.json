@@ -1,6 +1,6 @@
 {
   "name": "ai-spell-checker",
-  "version": "1.0.8",
+  "version": "1.0.9",
   "description": "Obsidian plugin that fixes spelling and grammar in the selected text using an LLM.",
   "main": "main.js",
   "scripts": {

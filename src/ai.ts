@@ -131,7 +131,7 @@ export function modelsUrl(url: string): string {
 function buildHeaders(config: AIConfig): Record<string, string> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
-    Authorization: `Bearer ${config.apiKey}`,
+    Authorization: `Bearer ${config.apiKey.trim()}`,
   };
   if (config.provider === "openrouter") {
     headers["HTTP-Referer"] = "https://obsidian.md";
@@ -401,10 +401,17 @@ export async function testProxy(
   return { url: targetUrl, status: response.status };
 }
 
+function requireApiKey(config: AIConfig): void {
+  if (!config.apiKey || !config.apiKey.trim()) {
+    throw new AIError(t("errorApiKey"));
+  }
+}
+
 export async function fetchModels(
   config: AIConfig,
   fetchImpl?: Fetcher
 ): Promise<string[]> {
+  requireApiKey(config);
   if (config.provider === "openrouter") {
     try {
       return await openRouterListModels(
@@ -472,6 +479,7 @@ async function testChatCompletion(
   config: AIConfig,
   fetchImpl?: Fetcher
 ): Promise<void> {
+  requireApiKey(config);
   if (!config.model) {
     throw new AIError(t("modelNotSelectedForTest"));
   }
@@ -519,6 +527,7 @@ export async function correctText(
   text: string,
   fetchImpl?: Fetcher
 ): Promise<string> {
+  requireApiKey(config);
   if (!config.model) {
     throw new AIError(t("modelNotSelected"));
   }

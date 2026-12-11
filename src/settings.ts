@@ -564,7 +564,7 @@ export class AISpellCheckerSettingTab extends PluginSettingTab {
     this.refreshBusyState();
 
     try {
-      const models = await testConnection(this.plugin.settings);
+      const models = await testConnection(this.plugin.getAIConfig());
       this.plugin.settings.availableModels = models;
       this.plugin.settings.verified = true;
 
