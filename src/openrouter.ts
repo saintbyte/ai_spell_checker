@@ -24,14 +24,31 @@ export class OpenRouterApiError extends Error {
 type NodeHttp = typeof import("http");
 type NodeHttps = typeof import("https");
 
+function resolveNodeRequire(): NodeJS.Require | undefined {
+  const windowRequire =
+    typeof window !== "undefined"
+      ? (window as unknown as { require?: NodeJS.Require }).require
+      : undefined;
+  const globalRequire = (globalThis as unknown as { require?: NodeJS.Require })
+    .require;
+  const localRequire = typeof require !== "undefined" ? require : undefined;
+  return windowRequire ?? globalRequire ?? localRequire;
+}
+
 async function loadNodeModules(): Promise<{
   http: NodeHttp;
   https: NodeHttps;
   HttpsProxyAgent: (typeof import("https-proxy-agent"))["HttpsProxyAgent"];
   HttpProxyAgent: (typeof import("http-proxy-agent"))["HttpProxyAgent"];
 }> {
-  const http = (await import("http")) as NodeHttp;
-  const https = (await import("https")) as NodeHttps;
+  const nodeRequire = resolveNodeRequire();
+  if (!nodeRequire) {
+    throw new OpenRouterApiError(
+      "Node networking modules are unavailable in this environment."
+    );
+  }
+  const http = nodeRequire("http") as NodeHttp;
+  const https = nodeRequire("https") as NodeHttps;
   const { HttpsProxyAgent } = await import("https-proxy-agent");
   const { HttpProxyAgent } = await import("http-proxy-agent");
   return { http, https, HttpsProxyAgent, HttpProxyAgent };
